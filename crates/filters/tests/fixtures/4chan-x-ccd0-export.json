@@ -1,0 +1,33 @@
+{
+  "version": "1.14.21.2",
+  "date": 1600000000000,
+  "Conf": {
+    "Quote Inlining": true,
+    "Image Hover": true,
+    "Custom CSS": false,
+    "usercss": "",
+    "boardnav": "[ toggle-all ]\n[ g / a / diy-index / lit-catalog ]\n[ current-title ]",
+    "Index Sort": "lastreply",
+    "Interval": 30,
+    "general": "",
+    "comment": "/sample spam/i;boards:g\n# comment line\n/another rule/",
+    "MD5": "/Qk1EQk1EQk1EQk1EQk1EQg==/",
+    "Open QR": "Shift+q",
+    "watchedThreads": {
+      "4chan.org": {
+        "boards": {
+          "g": {
+            "1234567": {
+              "excerpt": "/g/ - Sample thread",
+              "isDead": false,
+              "last": 1234600,
+              "unread": 2
+            }
+          }
+        },
+        "lastChecked": 1600000000000
+      },
+      "version": 1
+    }
+  }
+}

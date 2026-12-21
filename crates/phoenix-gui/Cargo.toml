@@ -1,0 +1,66 @@
+[package]
+name = "phoenix-gui"
+description = "Pure-Rust GPU-accelerated native GUI for Phoenix (GPUI)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[[bin]]
+name = "phoenix"
+path = "src/main.rs"
+
+[dependencies]
+app-core.workspace = true
+archive.workspace = true
+chan-api.workspace = true
+filters.workspace = true
+linkinfo.workspace = true
+media-engine.workspace = true
+storage.workspace = true
+# GPUI: Zed's GPU UI framework (crates.io, zed-industries/gpui). 0.3 renders with DirectX 11
+# + DirectWrite on Windows; the platform backend lives in `gpui_platform`. Pinned exactly:
+# GPUI is pre-1.0 and breaks APIs. 0.3.0 needs rustc >= 1.100.
+gpui = "=0.3.0"
+gpui_platform = "=0.3.0"
+# `macros` also covers media-engine, whose loader uses `tokio::select!` without enabling
+# that feature itself (it only builds today because dev-dependencies unify features).
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+# Same major as GPUI's own `image` dependency (RenderImage frames).
+image = { version = "0.25", default-features = false, features = ["png"] }
+tokio-util = "0.7"
+rfd = "0.15"
+arboard = "3"
+open = "5"
+rusqlite = "0.43"
+serde_json.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+# examples/render_icon.rs: assets/phoenix-icon.svg -> icon.ico and PNGs (same version GPUI uses).
+resvg = { version = "0.49", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+# Captcha + posting through 4chan's page in Edge WebView2 (src/captcha_web.rs).
+wry = "0.58"
+raw-window-handle = "0.6"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_System_Com",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+    "Data_Xml_Dom",
+    "UI_Notifications",
+] }
+
+[target.'cfg(windows)'.dev-dependencies]
+# examples/captcha_web_check.rs hosts the captcha webview in a plain window.
+tao = "0.38"
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"

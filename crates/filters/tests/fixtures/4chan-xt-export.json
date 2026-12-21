@@ -1,0 +1,198 @@
+{
+  "version": "2.24.3",
+  "date": 1700000000000,
+  "Conf": {
+    "JSON Index": false,
+    "Use 4chan XT Catalog": true,
+    "Keybinds": true,
+    "Time Formatting": true,
+    "Filter": true,
+    "Stubs": true,
+    "Image Expansion": true,
+    "Image Hover": false,
+    "Image Hover in Catalog": true,
+    "Gallery": true,
+    "Thread Updater": true,
+    "Thread Watcher": true,
+    "Auto Watch": true,
+    "Quick Reply": true,
+    "Quote Backlinks": true,
+    "Quote Inlining": false,
+    "Quote Previewing": true,
+    "Fit width": true,
+    "Fit Width": false,
+    "Custom CSS": true,
+    "Catalog Hover Expand": true,
+    "Auto Update": true,
+    "Beep": false,
+    "Gallery Comments Width": 20,
+    "Slide Delay": 6,
+    "Default Volume": 0.5,
+    "general": "",
+    "postID": "# Highlight dubs on [s4s]:\n#/(\\d)\\1$/;highlight;top:no;boards:s4s",
+    "name": "# Filter any namefags:\n#/^(?!Anonymous$)/\n/^SampleName$/\n/^Another Poster$/i;boards:g,v",
+    "uniqueID": "# Filter a specific ID:\n#/Txhvk1Tl/\n/AbCd1234/",
+    "tripcode": "#/^!/\n/!FakeTrip12/",
+    "capcode": "#/Mod$/;highlight:mod;op:yes",
+    "pass": "#/./",
+    "email": "",
+    "subject": "#/general/i;boards:v;op:only\n/sample general/i;boards:v;op:only",
+    "comment": "#/what you\\'re refer+ing to as linux/i;boards:g\n/spam\\s+link/i\n/http:\\/\\/example\\.invalid/i;stub:no\n/good thread/i;highlight:pinned\n/(?:>>\\d(?:(?!>>\\d)[^])*){20}/",
+    "flag": "/Example Flag/",
+    "filename": "/^image\\d+\\.png$/i\n/sample\\.webm$/i;boards:wsg;op:no",
+    "dimensions": "#/1920x1080/;op:yes;highlight;top:no;boards:w,wg",
+    "filesize": "",
+    "MD5": "/AAAAAAAAAAAAAAAAAAAAAA==/\n/abc/DEF+ghi/JKLmnoPQ12==/\n/zz+/zz/zz+/zz/zz+/zz12==/;boards:b",
+    "sauces": "https://example.invalid/search?img=%IMG",
+    "werk": false,
+    "Index Mode": "catalog",
+    "Previous Index Mode": "paged",
+    "Index Size": "small",
+    "archiveLists": "https://example.invalid/archives.json",
+    "lastarchivecheck": 1700000000000,
+    "archiveAutoUpdate": true,
+    "boardnav": "[ toggle-all ]\n[current-index-text:\"Index\"\ncurrent-catalog-text:\"Catalog\"\ncurrent-expired-text:\"Expired\"\ncurrent-archive-text:\"Archive\"]\n[external-text:\"FAQ\",\"https://example.invalid/faq\"]",
+    "QR.personas": "#options:\"sage\";boards:jp;always",
+    "time": "%m/%d/%y(%a)%H:%M:%S",
+    "backlink": ">>%id",
+    "fileInfo": "%l %d (%p%s, %r%g)",
+    "favicon": "ferongr",
+    "usercss": "/* synthetic user CSS */\n.postContainer { margin: 2px; }\n",
+    "Toggle board list": "Ctrl+b",
+    "Open QR": "Shift+q",
+    "Next reply": "j",
+    "Previous reply": "k",
+    "Watch": "w",
+    "Interval": "10",
+    "customCooldown": 0,
+    "Max Replies": 1000,
+    "thread-watcher.position": "top: 50px; left: 0px;",
+    "qr.position": "top: 50px; right: 0px;",
+    "hiddenPSAList": {},
+    "PSAseen": [],
+    "XEmbedder": "fxt",
+    "fxtUrl": "https://api.example.invalid",
+    "fxtMaxReplies": 5,
+    "hiddenThreads": {
+      "4chan.org": {
+        "boards": {
+          "g": {
+            "1000001": {
+              "makeStub": true
+            }
+          }
+        },
+        "lastChecked": 1700000000000
+      },
+      "version": 1
+    },
+    "hiddenPosts": {
+      "4chan.org": {
+        "boards": {
+          "g": {
+            "1000002": {
+              "1000003": true
+            }
+          }
+        },
+        "lastChecked": 1700000000000
+      },
+      "version": 1
+    },
+    "hiddenPosterIds": {
+      "4chan.org": {}
+    },
+    "lastReadPosts": {
+      "4chan.org": {
+        "boards": {
+          "tv": {
+            "2000001": 2000050,
+            "2000100": 2000120
+          },
+          "g": {
+            "1000500": 1000600
+          }
+        },
+        "lastChecked": 1700000000000
+      },
+      "version": 1
+    },
+    "yourPosts": {
+      "4chan.org": {
+        "boards": {}
+      },
+      "version": 1
+    },
+    "watchedThreads": {
+      "4chan.org": {
+        "boards": {
+          "tv": {
+            "2000001": {
+              "excerpt": "/tv/ - Sample show general",
+              "replies": 310,
+              "isDead": false,
+              "isArchived": false,
+              "unread": 4,
+              "quotingYou": 0,
+              "last": 2000040,
+              "modified": 1700000000000,
+              "page": 3
+            },
+            "2000100": {
+              "excerpt": "/tv/ - Old thread",
+              "isDead": true,
+              "isArchived": true,
+              "last": 2000120,
+              "modified": 1690000000000
+            }
+          },
+          "g": {
+            "1000500": {
+              "excerpt": "/g/ - Sample technology thread",
+              "replies": 12,
+              "isDead": false,
+              "unread": 0
+            }
+          }
+        },
+        "lastChecked": 1700000000000
+      },
+      "lastChecked": 1700000000000,
+      "lastChecked2": 1700000000000,
+      "version": 1
+    },
+    "watcherLastModified": {
+      "4chan.org": {},
+      "version": 1
+    },
+    "customTitles": {
+      "4chan.org": {
+        "boards": {
+          "qa": {
+            "boardTitle": {
+              "orig": "Question & Answer",
+              "title": "Sample Title"
+            }
+          }
+        }
+      }
+    },
+    "archives": [],
+    "selectedArchives": {
+      "tv": {
+        "thread": 1,
+        "post": 1
+      }
+    },
+    "cooldowns": {},
+    "secondaryHotkeys": {},
+    "Index Sort": {},
+    "siteProperties": {
+      "4chan.org": {
+        "software": "yotsuba"
+      }
+    },
+    "captchaServiceDomain": "",
+    "captchaServiceKey": {}
+  }
+}

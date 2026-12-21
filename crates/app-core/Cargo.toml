@@ -1,0 +1,24 @@
+[package]
+name = "app-core"
+description = "UI-agnostic application engine and pure logic for Phoenix"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+archive.workspace = true
+chan-api.workspace = true
+filters.workspace = true
+linkinfo.workspace = true
+regex = "1"
+serde = { workspace = true, features = ["rc"] }
+serde_json.workspace = true
+storage.workspace = true
+thiserror = "2"
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+url = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }

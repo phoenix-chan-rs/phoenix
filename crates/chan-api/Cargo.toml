@@ -1,0 +1,20 @@
+[package]
+name = "chan-api"
+description = "Client for the 4chan JSON API (a.4cdn.org) and posting endpoints (sys.4chan.org)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+bytes = "1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "gzip", "brotli", "deflate", "json"] }
+serde = { workspace = true, features = ["rc"] }
+serde_json.workspace = true
+thiserror = "2"
+tokio = { version = "1", features = ["sync", "time"] }
+url = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }

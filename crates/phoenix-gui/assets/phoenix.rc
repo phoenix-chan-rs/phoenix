@@ -1,0 +1,36 @@
+#include <winver.h>
+
+1 ICON "icon.ico"
+// Note: gpui 0.3.0 (via gpui_platform -> gpui/windows-manifest) already embeds
+// RT_MANIFEST (1 24) with PerMonitorV2, true/pm, Win10/11, and asInvoker.
+// Including `1 24 "phoenix.manifest"` here triggers MSVC CVTRES CVT1100
+// (duplicate MANIFEST resource 1). Keep phoenix.manifest as the documented
+// reference manifest if gpui's manifest feature is ever disabled.
+// 1 24 "phoenix.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     0,1,0,0
+PRODUCTVERSION  0,1,0,0
+FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+FILEFLAGS       0x0L
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+FILESUBTYPE     0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription",  "Phoenix\0"
+            VALUE "FileVersion",      "0.1.0.0\0"
+            VALUE "InternalName",     "phoenix\0"
+            VALUE "OriginalFilename", "phoenix.exe\0"
+            VALUE "ProductName",      "Phoenix\0"
+            VALUE "ProductVersion",   "0.1.0.0\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 0x04B0
+    END
+END
