@@ -42,7 +42,7 @@ For a detailed feature-by-feature breakdown and measured benchmarks, see [docs/p
 3. Run `phoenix.exe`.
 
 **Optional — Portable / isolated profile:**
-By default Phoenix stores its SQLite database, media cache, and WebView2 cookies in `%APPDATA%\Phoenix`. To test the release candidate without touching an existing profile (or to keep everything in the extracted folder), set `PHOENIX_DATA_DIR`:
+By default Phoenix stores its SQLite database, media cache, and WebView2 cookies in `%APPDATA%\Phoenix`. The media cache is kept to about 1 GiB (the oldest files go first; files you save yourself are not touched). To test the release candidate without touching an existing profile (or to keep everything in the extracted folder), set `PHOENIX_DATA_DIR`:
 
 ```powershell
 $env:PHOENIX_DATA_DIR = "C:\Tools\Phoenix\data"

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use app_core::media_cache::{media_cache_path, write_atomic};
+use app_core::media_cache::{media_cache_path, store_cached, touch_cached};
 use chan_api::ChanClient;
 use tokio::sync::{broadcast, oneshot};
 use tokio_util::sync::CancellationToken;
@@ -171,7 +171,11 @@ impl MediaLoader {
             media_cache_path(&self.cache_dir, board, filename).map_err(MediaError::InvalidPath)?;
         let check_path = cache_path.clone();
         let exists = tokio::task::spawn_blocking(move || {
-            std::fs::metadata(&check_path).is_ok_and(|m| m.len() > 0)
+            let cached = std::fs::metadata(&check_path).is_ok_and(|m| m.len() > 0);
+            if cached {
+                touch_cached(&check_path);
+            }
+            cached
         })
         .await
         .unwrap_or(false);
@@ -181,7 +185,8 @@ impl MediaLoader {
 
         let bytes = self.fetch_remote_bytes(board, filename, cancel).await?;
         let write_path = cache_path.clone();
-        tokio::task::spawn_blocking(move || write_atomic(&write_path, &bytes))
+        let cache_dir = self.cache_dir.clone();
+        tokio::task::spawn_blocking(move || store_cached(&cache_dir, &write_path, &bytes))
             .await
             .map_err(|e| MediaError::Io(e.to_string()))?
             .map_err(|e| MediaError::Io(e.to_string()))?;
@@ -231,8 +236,11 @@ impl MediaLoader {
                     .await?;
                 let write_path = cache_path.to_path_buf();
                 let to_write = bytes.clone();
-                let _ =
-                    tokio::task::spawn_blocking(move || write_atomic(&write_path, &to_write)).await;
+                let cache_dir = self.cache_dir.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    store_cached(&cache_dir, &write_path, &to_write)
+                })
+                .await;
                 bytes
             }
         };
