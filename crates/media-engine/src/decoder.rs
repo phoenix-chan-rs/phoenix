@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use image::codecs::gif::GifDecoder;
 use image::imageops::FilterType;
-use image::{AnimationDecoder, DynamicImage, ImageFormat, RgbaImage};
+use image::{
+    AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, RgbaImage,
+};
 
 use crate::MediaError;
 
@@ -61,23 +63,91 @@ impl DecodedMedia {
     }
 }
 
-fn downscale_if_needed(img: RgbaImage, max_bounds: Option<(u32, u32)>) -> RgbaImage {
-    let Some((max_w, max_h)) = max_bounds else {
-        return img;
+/// Most decoded RGBA bytes one file may hold, all frames together. Larger files are scaled
+/// down to fit. Kept under the GUI's 160 MiB budget for full-size textures.
+pub const MAX_DECODED_BYTES: usize = 128 * 1024 * 1024;
+/// Widest / tallest image a decoder accepts, and the most it may allocate (pixel bombs).
+const MAX_SOURCE_SIDE: u32 = 16_384;
+const MAX_DECODE_ALLOC: u64 = 512 * 1024 * 1024;
+
+fn limits() -> Limits {
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_SOURCE_SIDE);
+    limits.max_image_height = Some(MAX_SOURCE_SIDE);
+    limits.max_alloc = Some(MAX_DECODE_ALLOC);
+    limits
+}
+
+/// `bounds`, tightened so that `frames` frames of a `native` sized image fit in `budget`.
+fn budget_bounds(
+    native: (u32, u32),
+    frames: usize,
+    bounds: Option<(u32, u32)>,
+    budget: usize,
+) -> Option<(u32, u32)> {
+    let (w, h) = (f64::from(native.0), f64::from(native.1));
+    let fit = match bounds {
+        Some((mw, mh)) if mw > 0 && mh > 0 => (f64::from(mw) / w).min(f64::from(mh) / h).min(1.0),
+        _ => 1.0,
     };
-    if max_w == 0 || max_h == 0 || (img.width() <= max_w && img.height() <= max_h) {
-        return img;
+    let total = (w * fit) * (h * fit) * 4.0 * frames as f64;
+    if total <= budget as f64 {
+        return bounds;
     }
-    DynamicImage::ImageRgba8(img)
-        .resize(max_w, max_h, FilterType::Triangle)
-        .into_rgba8()
+    let scale = fit * (budget as f64 / total).sqrt();
+    let side = |v: f64| (v * scale).floor().max(1.0) as u32;
+    Some((side(w), side(h)))
+}
+
+/// Frames in a GIF, found by walking its blocks without decompressing them.
+fn gif_frame_count(bytes: &[u8]) -> usize {
+    let mut options = gif::DecodeOptions::new();
+    options.skip_frame_decoding(true);
+    let Ok(mut reader) = options.read_info(Cursor::new(bytes)) else {
+        return 0;
+    };
+    let mut frames = 0;
+    while let Ok(Some(_)) = reader.next_frame_info() {
+        frames += 1;
+    }
+    frames
+}
+
+fn downscale_if_needed(img: DynamicImage, max_bounds: Option<(u32, u32)>) -> RgbaImage {
+    match max_bounds {
+        Some((max_w, max_h))
+            if max_w > 0 && max_h > 0 && (img.width() > max_w || img.height() > max_h) =>
+        {
+            img.resize(max_w, max_h, FilterType::Triangle).into_rgba8()
+        }
+        _ => img.into_rgba8(),
+    }
+}
+
+fn frame_of(rgba: RgbaImage, delay_ms: u32) -> DecodedFrame {
+    let (width, height) = rgba.dimensions();
+    DecodedFrame {
+        width,
+        height,
+        rgba: Arc::new(rgba.into_raw()),
+        delay_ms,
+    }
 }
 
 /// Decodes raw image bytes (JPEG via SIMD `zune-jpeg`, PNG, animated GIF, WebP, BMP)
-/// into RGBA8 frames, optionally downscaling to fit within `max_bounds`.
+/// into RGBA8 frames, optionally downscaling to fit within `max_bounds`. The result never
+/// holds more than [`MAX_DECODED_BYTES`].
 pub fn decode_image_bytes(
     bytes: &[u8],
     max_bounds: Option<(u32, u32)>,
+) -> Result<DecodedMedia, MediaError> {
+    decode_within(bytes, max_bounds, MAX_DECODED_BYTES)
+}
+
+fn decode_within(
+    bytes: &[u8],
+    max_bounds: Option<(u32, u32)>,
+    budget: usize,
 ) -> Result<DecodedMedia, MediaError> {
     if bytes.is_empty() {
         return Err(MediaError::Decode("empty media payload".to_owned()));
@@ -86,63 +156,61 @@ pub fn decode_image_bytes(
     let format = image::guess_format(bytes).map_err(|e| MediaError::Decode(e.to_string()))?;
 
     if format == ImageFormat::Gif {
-        let decoder =
+        let mut decoder =
             GifDecoder::new(Cursor::new(bytes)).map_err(|e| MediaError::Decode(e.to_string()))?;
-        let raw_frames = decoder
-            .into_frames()
-            .collect_frames()
+        decoder
+            .set_limits(limits())
             .map_err(|e| MediaError::Decode(e.to_string()))?;
-        if raw_frames.is_empty() {
-            return Err(MediaError::Decode("GIF contains zero frames".to_owned()));
-        }
-        if raw_frames.len() == 1 {
-            let frame = raw_frames.into_iter().next().unwrap();
-            let rgba = downscale_if_needed(frame.into_buffer(), max_bounds);
-            let (width, height) = rgba.dimensions();
-            return Ok(DecodedMedia::Static(DecodedFrame {
-                width,
-                height,
-                rgba: Arc::new(rgba.into_raw()),
-                delay_ms: 0,
-            }));
-        }
+        let bounds = budget_bounds(
+            decoder.dimensions(),
+            gif_frame_count(bytes).max(1),
+            max_bounds,
+            budget,
+        );
 
-        let mut frames = Vec::with_capacity(raw_frames.len());
-        let mut out_w = 0u32;
-        let mut out_h = 0u32;
-        for frame in raw_frames {
+        // One frame at a time: each full-size canvas is dropped once it has been shrunk.
+        let mut frames = Vec::new();
+        for frame in decoder.into_frames() {
+            let frame = frame.map_err(|e| MediaError::Decode(e.to_string()))?;
             let (num, denom) = frame.delay().numer_denom_ms();
             let raw_ms = num.checked_div(denom).unwrap_or(100);
             // Browsers clamp 0–10ms GIF delays to 100ms (matching Chrome/WebView2).
             let delay_ms = if raw_ms < 20 { 100 } else { raw_ms };
-            let rgba = downscale_if_needed(frame.into_buffer(), max_bounds);
-            let (w, h) = rgba.dimensions();
-            out_w = w;
-            out_h = h;
-            frames.push(DecodedFrame {
-                width: w,
-                height: h,
-                rgba: Arc::new(rgba.into_raw()),
-                delay_ms,
-            });
+            let image = DynamicImage::ImageRgba8(frame.into_buffer());
+            // Box filtering: hundreds of frames would take seconds with the still-image filter.
+            let rgba = match bounds {
+                Some((w, h)) if w > 0 && h > 0 && (image.width() > w || image.height() > h) => {
+                    image.thumbnail(w, h).into_rgba8()
+                }
+                _ => image.into_rgba8(),
+            };
+            frames.push(frame_of(rgba, delay_ms));
         }
-        return Ok(DecodedMedia::Animated {
-            width: out_w,
-            height: out_h,
-            frames,
-        });
+        return match frames.len() {
+            0 => Err(MediaError::Decode("GIF contains zero frames".to_owned())),
+            1 => {
+                let mut only = frames.remove(0);
+                only.delay_ms = 0;
+                Ok(DecodedMedia::Static(only))
+            }
+            _ => Ok(DecodedMedia::Animated {
+                width: frames[0].width,
+                height: frames[0].height,
+                frames,
+            }),
+        };
     }
 
-    let decoded = image::load_from_memory_with_format(bytes, format)
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    reader.limits(limits());
+    let decoded = reader
+        .decode()
         .map_err(|e| MediaError::Decode(e.to_string()))?;
-    let rgba = downscale_if_needed(decoded.into_rgba8(), max_bounds);
-    let (width, height) = rgba.dimensions();
-    Ok(DecodedMedia::Static(DecodedFrame {
-        width,
-        height,
-        rgba: Arc::new(rgba.into_raw()),
-        delay_ms: 0,
-    }))
+    let bounds = budget_bounds((decoded.width(), decoded.height()), 1, max_bounds, budget);
+    Ok(DecodedMedia::Static(frame_of(
+        downscale_if_needed(decoded, bounds),
+        0,
+    )))
 }
 
 #[cfg(test)]
@@ -171,6 +239,41 @@ mod tests {
         let scaled = decode_image_bytes(&bytes, Some((50, 50))).unwrap();
         assert_eq!(scaled.dimensions(), (50, 25));
         assert_eq!(scaled.byte_len(), 50 * 25 * 4);
+    }
+
+    fn encode_gif(w: u32, h: u32, frames: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut encoder = image::codecs::gif::GifEncoder::new(&mut out);
+        for i in 0..frames {
+            let img: RgbaImage = ImageBuffer::from_pixel(w, h, Rgba([i as u8 * 40, 0, 0, 255]));
+            encoder.encode_frame(image::Frame::new(img)).unwrap();
+        }
+        drop(encoder);
+        out
+    }
+
+    #[test]
+    fn frames_are_shrunk_to_fit_the_byte_budget() {
+        let gif = encode_gif(100, 80, 6);
+        assert_eq!(gif_frame_count(&gif), 6);
+        let budget = 40_000; // the 6 full frames would take 192,000 bytes
+        for bounds in [None, Some((90, 90))] {
+            let media = decode_within(&gif, bounds, budget).unwrap();
+            assert!(media.is_animated());
+            assert!(media.byte_len() <= budget, "{}", media.byte_len());
+            assert!(media.dimensions().0 >= 40, "not shrunk more than needed");
+        }
+        assert_eq!(
+            decode_within(&gif, None, 1 << 20).unwrap().dimensions(),
+            (100, 80)
+        );
+        let png = decode_within(&encode_png(200, 100), None, 20_000).unwrap();
+        assert!(png.byte_len() <= 20_000);
+    }
+
+    #[test]
+    fn oversized_dimensions_are_refused() {
+        assert!(decode_image_bytes(&encode_png(MAX_SOURCE_SIDE + 1, 1), None).is_err());
     }
 
     #[test]

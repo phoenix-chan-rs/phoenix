@@ -11,6 +11,8 @@ publish = false
 app-core.workspace = true
 chan-api.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
+# Already in the tree through `image`; used to count GIF frames before decoding them.
+gif = "0.14"
 libloading = "0.9"
 lru = "0.12"
 rayon = "1"

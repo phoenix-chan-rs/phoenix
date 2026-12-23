@@ -272,19 +272,20 @@ pub fn video_frame_key(board: &str, tim: u64, ext: &str, instance: u64) -> Media
     }
 }
 
-/// RGBA frames → one BGRA `RenderImage` with every frame (runs on a blocking worker).
+/// RGBA frames → one BGRA `RenderImage` with every frame (runs on a blocking worker). The
+/// pixels are swizzled where they are; they are only copied if someone else still holds them.
 pub fn build_full_image(
-    media: &DecodedMedia,
+    media: Arc<DecodedMedia>,
 ) -> Result<FullImage<Arc<gpui::RenderImage>>, MediaError> {
-    let (frames, delays): (Vec<&media_engine::DecodedFrame>, Vec<Duration>) = match media {
+    let (frames, delays) = match Arc::unwrap_or_clone(media) {
         DecodedMedia::Static(f) => (vec![f], vec![Duration::ZERO]),
-        DecodedMedia::Animated { frames, .. } => (
-            frames.iter().collect(),
-            frames
+        DecodedMedia::Animated { frames, .. } => {
+            let delays = frames
                 .iter()
                 .map(|f| Duration::from_millis(u64::from(f.delay_ms)))
-                .collect(),
-        ),
+                .collect();
+            (frames, delays)
+        }
     };
     let first = frames
         .first()
@@ -292,7 +293,7 @@ pub fn build_full_image(
     let (width, height) = (first.width, first.height);
     let mut out = Vec::with_capacity(frames.len());
     for f in frames {
-        let mut px = f.rgba.as_ref().clone();
+        let mut px = Arc::unwrap_or_clone(f.rgba);
         crate::thumbs::rgba_to_bgra(&mut px);
         let img = image::RgbaImage::from_raw(f.width, f.height, px)
             .ok_or_else(|| MediaError::Decode("frame size mismatch".into()))?;
@@ -317,7 +318,7 @@ pub async fn load_full(
     if cancel.is_cancelled() {
         return Err(MediaError::Cancelled);
     }
-    tokio::task::spawn_blocking(move || build_full_image(&media))
+    tokio::task::spawn_blocking(move || build_full_image(media))
         .await
         .map_err(|e| MediaError::Decode(e.to_string()))?
 }
@@ -462,7 +463,7 @@ mod tests {
                 },
             ],
         };
-        let built = build_full_image(&media).unwrap();
+        let built = build_full_image(Arc::new(media)).unwrap();
         assert_eq!((built.width, built.height, built.frames()), (1, 1, 2));
         assert!(built.is_animated());
         assert_eq!(built.delays[1], Duration::from_millis(60));
