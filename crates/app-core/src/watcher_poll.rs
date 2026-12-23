@@ -9,8 +9,9 @@
 //! - you have posted in it (only then can a reply quote you), and
 //! - its reply count changed since the last scan (or it was never scanned).
 //!
-//! A thread that just dropped out of the catalog is fetched once to tell "archived" apart
-//! from "404". Every request goes through `ChanClient`, which keeps the 1 request/second
+//! A thread that drops out of the catalog is fetched to tell alive, "archived" and "404"
+//! apart (see `refresh_watched_threads_inner`). Every request goes through `ChanClient`, which
+//! keeps the 1 request/second
 //! limit. The per-thread scan state lives in the settings table under
 //! [`YOU_SCAN_STATE_KEY`] so no schema migration is needed.
 
@@ -352,30 +353,9 @@ pub async fn poll_watched_threads_skipping(
         .unwrap_or(false);
 
     if network {
-        let before = store.list_watched_threads().map_err(|e| e.to_string())?;
         let after = refresh_watched_threads_inner(chan, store).await?;
 
         for thread in &after {
-            let was_alive = before
-                .iter()
-                .any(|b| b.board == thread.board && b.thread_no == thread.thread_no && !b.dead);
-
-            // Dropped out of the catalog just now: one thread request tells archived from 404.
-            if thread.dead && was_alive {
-                if let Ok(res) = chan.thread(&thread.board, thread.thread_no, false).await {
-                    let archived = res
-                        .data
-                        .first()
-                        .is_some_and(|op| op.archived.unwrap_or(0) != 0);
-                    if archived {
-                        store
-                            .update_watched_stats(&thread.board, thread.thread_no, 0, true, true)
-                            .map_err(|e| e.to_string())?;
-                    }
-                }
-                continue;
-            }
-
             if skip_scan.contains(&(thread.board.clone(), thread.thread_no)) {
                 continue;
             }
@@ -852,6 +832,58 @@ mod tests {
             .unwrap();
         assert_eq!(t100.you_unread, 1);
         assert_eq!(t100.thread.unread_count, 2);
+    }
+
+    #[tokio::test]
+    async fn only_a_fresh_thread_answer_kills_or_revives() {
+        let failing = Arc::new(AtomicU32::new(1));
+        let failing_server = Arc::clone(&failing);
+        let (base, recorded) = spawn_server(move |path| {
+            let down = failing_server.load(Ordering::SeqCst) == 1;
+            match path {
+                "/g/catalog.json" => ("200 OK", "[]".to_owned()),
+                "/g/thread/100.json" if down => ("503 Service Unavailable", "{}".to_owned()),
+                "/g/thread/100.json" => ("200 OK", thread_json(&[(100, "op".to_owned())])),
+                "/g/thread/300.json" => ("200 OK", thread_json(&[(300, "op".to_owned())])),
+                "/g/thread/400.json" if down => ("500 Internal Server Error", "{}".to_owned()),
+                _ => ("404 Not Found", "{}".to_owned()),
+            }
+        })
+        .await;
+        let chan = ChanClient::with_bases(&base, &base)
+            .unwrap()
+            .with_rate_limit(Duration::ZERO);
+        let store = Store::open_in_memory().unwrap();
+        for (no, dead) in [(100, false), (200, false), (300, true), (400, true)] {
+            let mut thread = watched("g", no, 3, no);
+            thread.dead = dead;
+            store.upsert_watched_thread(&thread).unwrap();
+        }
+        let dead = |store: &Store, no| store.get_watched_thread("g", no).unwrap().unwrap().dead;
+
+        poll_watched_threads_inner(&chan, &store, true)
+            .await
+            .unwrap();
+        assert!(!dead(&store, 100), "a 503 is not a death");
+        assert!(dead(&store, 200), "a 404 is");
+        assert!(!dead(&store, 300), "wrongly dead threads come back");
+        assert!(dead(&store, 400), "a 500 is not a revival");
+
+        failing.store(0, Ordering::SeqCst);
+        recorded.lock().await.clear();
+        poll_watched_threads_inner(&chan, &store, true)
+            .await
+            .unwrap();
+        let paths = recorded.lock().await.clone();
+        assert!(
+            !paths.contains(&"/g/thread/200.json".to_owned()),
+            "{paths:?}"
+        );
+        assert!(
+            paths.contains(&"/g/thread/400.json".to_owned()),
+            "{paths:?}"
+        );
+        assert!(!dead(&store, 100) && dead(&store, 400));
     }
 
     #[tokio::test]

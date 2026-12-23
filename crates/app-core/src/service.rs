@@ -1,7 +1,7 @@
 //! Core UI-agnostic services: catalog, threads, settings, filters, watched threads,
 //! read state, hidden items, XT configuration, and archive helpers.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -23,6 +23,10 @@ pub const BOARDS_CACHE_STALE_SECS: i64 = 12 * 60 * 60;
 
 /// Settings-table key holding the last known catalog page of each watched thread.
 pub const WATCHED_PAGES_KEY: &str = "watcher_pages";
+
+/// Settings-table key listing dead watched threads that a fresh request confirmed are gone
+/// (`board:thread_no`), so they are not asked about again.
+pub const GONE_THREADS_KEY: &str = "watcher_gone";
 
 /// Largest settings file accepted by `import_settings_file` (real XT exports are ~0.2 MB).
 const MAX_IMPORT_FILE_BYTES: u64 = 64 * 1024 * 1024;
@@ -286,10 +290,25 @@ pub async fn refresh_watched_threads_inner(
     store: &Store,
 ) -> Result<Vec<WatchedThread>, String> {
     let watched = store.list_watched_threads().map_err(|e| e.to_string())?;
+    let key = |t: &WatchedThread| format!("{}:{}", t.board, t.thread_no);
+    let mut gone: BTreeSet<String> = store
+        .get_setting_json(GONE_THREADS_KEY)
+        .ok()
+        .flatten()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+    let keys: BTreeSet<String> = watched.iter().map(key).collect();
+    gone.retain(|k| keys.contains(k));
 
+    // Threads the catalog can't answer for, each needing a request of its own: missing from
+    // it, or marked dead without that having been confirmed.
+    let mut unsure: Vec<WatchedThread> = Vec::new();
     let mut by_board: BTreeMap<String, Vec<WatchedThread>> = BTreeMap::new();
     for thread in watched {
         if thread.dead {
+            if !thread.archived && !gone.contains(&key(&thread)) {
+                unsure.push(thread);
+            }
             continue;
         }
         by_board
@@ -327,13 +346,40 @@ pub async fn refresh_watched_threads_inner(
                     )
                     .map_err(|e| e.to_string())?;
             } else {
-                // Passing 0 replies with dead=true preserves last known reply & unread counts.
-                store
-                    .update_watched_stats(&thread.board, thread.thread_no, 0, true, thread.archived)
-                    .map_err(|e| e.to_string())?;
+                unsure.push(thread);
             }
         }
     }
+
+    // Only a fresh answer about the thread itself changes its state: an error or timeout says
+    // neither that it is dead nor that it is alive.
+    for thread in unsure {
+        let (replies, dead, archived) =
+            match chan.thread(&thread.board, thread.thread_no, true).await {
+                Ok(res) => {
+                    let op = res.data.iter().find(|p| p.no == thread.thread_no);
+                    if op.is_some_and(|op| op.archived.unwrap_or(0) != 0) {
+                        (0, true, true)
+                    } else {
+                        let replies = op.and_then(|op| op.replies);
+                        (replies.unwrap_or(thread.total_replies), false, false)
+                    }
+                }
+                Err(ChanError::NotFound(_)) => {
+                    gone.insert(key(&thread));
+                    // 0 replies with dead=true keeps the last known reply & unread counts.
+                    (0, true, thread.archived)
+                }
+                Err(_) => continue,
+            };
+        store
+            .update_watched_stats(&thread.board, thread.thread_no, replies, dead, archived)
+            .map_err(|e| e.to_string())?;
+    }
+    let gone = serde_json::to_value(&gone).map_err(|e| e.to_string())?;
+    store
+        .save_setting_json(GONE_THREADS_KEY, &gone)
+        .map_err(|e| e.to_string())?;
 
     store.list_watched_threads().map_err(|e| e.to_string())
 }
@@ -1436,8 +1482,16 @@ mod tests {
 
         let refreshed = refresh_watched_threads_inner(&chan, &store).await.unwrap();
 
+        // 300 left the catalog and 400 was never confirmed dead: each is asked about (404).
         let paths = recorded.lock().await;
-        assert_eq!(paths.as_slice(), &["/g/catalog.json"]);
+        assert_eq!(
+            paths.as_slice(),
+            &[
+                "/g/catalog.json",
+                "/a/thread/400.json",
+                "/g/thread/300.json"
+            ]
+        );
 
         let by_key = |board: &str, no: u64| -> &WatchedThread {
             refreshed
