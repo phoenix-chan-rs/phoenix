@@ -50,6 +50,31 @@ pub fn parse_msg(raw: &str) -> Option<WebMsg> {
     serde_json::from_str(raw).ok()
 }
 
+/// `scheme://host[:port]` of a page URL.
+pub fn origin_of(url: &str) -> &str {
+    let host = url.find("://").map_or(0, |i| i + 3);
+    let end = url[host..]
+        .find(['/', '?', '#'])
+        .map_or(url.len(), |i| host + i);
+    &url[..end]
+}
+
+/// A message from the document at `uri`, accepted only from the boards origin: the webview
+/// also visits sign-in pages and follows redirects, and those must not speak for 4chan.
+pub fn accept_msg(uri: &str, boards_origin: &str, raw: &str) -> Option<WebMsg> {
+    crate::captcha::is_same_origin(uri, boards_origin)
+        .then(|| parse_msg(raw))
+        .flatten()
+}
+
+/// `js`, run only if the webview is still on the boards origin when it gets there.
+pub fn guarded_call(boards_origin: &str, js: &str) -> String {
+    format!(
+        "if (location.origin === {}) {{ {js} }}",
+        js_str(boards_origin)
+    )
+}
+
 /// The page the webview holds for a board / thread.
 pub fn page_url(boards_base: &str, board: &str, thread: Option<u64>) -> String {
     match thread {
@@ -96,18 +121,22 @@ pub fn post_call(url: &str, content_type: &str, body: &[u8], tag: &str) -> Strin
 
 /// Main-frame script: captcha frame handling, posting, the ready signal. It never fills in
 /// or answers a captcha and never clicks anything.
-pub fn page_script(sys_origin: &str) -> String {
-    PAGE_JS.replace("__SYS__", &js_str(sys_origin))
+pub fn page_script(boards_origin: &str, sys_origin: &str) -> String {
+    PAGE_JS
+        .replace("__BOARDS__", &js_str(boards_origin))
+        .replace("__SYS__", &js_str(sys_origin))
 }
 
 /// Script for the captcha frame: tells the page when Cloudflare shows a check instead of
 /// the captcha (it only looks; the person completes the check).
-pub fn frame_script(sys_origin: &str) -> String {
-    FRAME_JS.replace("__SYS__", &js_str(sys_origin))
+pub fn frame_script(boards_origin: &str, sys_origin: &str) -> String {
+    FRAME_JS
+        .replace("__BOARDS__", &js_str(boards_origin))
+        .replace("__SYS__", &js_str(sys_origin))
 }
 
 const PAGE_JS: &str = r##"(function () {
-  if (window.top !== window) return;
+  if (window.top !== window || location.origin !== __BOARDS__) return;
   var SYS = __SYS__;
   var frame = null, timer = null, seen = "";
   function send(m) { try { window.ipc.postMessage(JSON.stringify(m)); } catch (e) {} }
@@ -176,9 +205,9 @@ const FRAME_JS: &str = r##"(function () {
   function look() {
     var cf = /just a moment|attention required/i.test(document.title) ||
       !!document.querySelector("#challenge-form, #challenge-stage, .cf-turnstile, #cf-wrapper, #turnstile-wrapper");
-    if (cf) parent.postMessage({ phoenixCheck: true }, "*");
+    if (cf) parent.postMessage({ phoenixCheck: true }, __BOARDS__);
     var text = (document.title + " | " + (document.body ? document.body.innerText : "")).replace(/\s+/g, " ");
-    parent.postMessage({ phoenixSeen: text.slice(0, 200) }, "*");
+    parent.postMessage({ phoenixSeen: text.slice(0, 200) }, __BOARDS__);
   }
   window.addEventListener("load", function () { setTimeout(look, 4000); });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", look);
@@ -199,7 +228,10 @@ mod imp {
     use wry::dpi::{LogicalPosition, LogicalSize};
     use wry::{Rect, WebContext, WebView, WebViewBuilder};
 
-    use super::{WebMsg, captcha_call, frame_script, page_script, parse_msg, post_call};
+    use super::{
+        WebMsg, accept_msg, captcha_call, frame_script, guarded_call, origin_of, page_script,
+        post_call,
+    };
 
     /// Phoenix's window, as the webview's parent.
     struct Parent(isize);
@@ -219,6 +251,8 @@ mod imp {
         webview: WebView,
         _context: WebContext,
         page: String,
+        /// The only origin whose messages count and where requests run.
+        boards: String,
         ready: bool,
         pending: Vec<String>,
         shown: Option<(f32, f32, f32, f32)>,
@@ -235,6 +269,8 @@ mod imp {
             page: &str,
             on_msg: impl Fn(WebMsg) + 'static,
         ) -> Result<Self, String> {
+            let boards = origin_of(page).to_owned();
+            let origin = boards.clone();
             let mut context = WebContext::new(Some(data_dir.join("webview")));
             let webview = WebViewBuilder::new_with_web_context(&mut context)
                 .with_url(page)
@@ -243,10 +279,11 @@ mod imp {
                     position: LogicalPosition::new(0.0, 0.0).into(),
                     size: LogicalSize::new(1.0, 1.0).into(),
                 })
-                .with_initialization_script(page_script(sys_origin))
-                .with_initialization_script_for_main_only(frame_script(sys_origin), false)
+                .with_initialization_script(page_script(&boards, sys_origin))
+                .with_initialization_script_for_main_only(frame_script(&boards, sys_origin), false)
                 .with_ipc_handler(move |req: wry::http::Request<String>| {
-                    if let Some(m) = parse_msg(req.body()) {
+                    let uri = req.uri().to_string();
+                    if let Some(m) = accept_msg(&uri, &origin, req.body()) {
                         on_msg(m);
                     }
                 })
@@ -256,6 +293,7 @@ mod imp {
                 webview,
                 _context: context,
                 page: page.to_owned(),
+                boards,
                 ready: false,
                 pending: Vec::new(),
                 shown: None,
@@ -289,13 +327,19 @@ mod imp {
         pub fn on_ready(&mut self) {
             self.ready = true;
             for js in std::mem::take(&mut self.pending) {
-                let _ = self.webview.evaluate_script(&js);
+                self.evaluate(&js);
             }
+        }
+
+        fn evaluate(&self, js: &str) {
+            let _ = self
+                .webview
+                .evaluate_script(&guarded_call(&self.boards, js));
         }
 
         fn run(&mut self, js: String) {
             if self.ready {
-                let _ = self.webview.evaluate_script(&js);
+                self.evaluate(&js);
             } else {
                 self.pending.push(js);
             }
@@ -413,9 +457,38 @@ mod tests {
     }
 
     #[test]
+    fn only_the_boards_page_is_heard_and_scripted() {
+        let boards = origin_of("https://boards.4chan.org/g/thread/5");
+        assert_eq!(boards, "https://boards.4chan.org");
+        assert_eq!(origin_of("http://127.0.0.1:4740"), "http://127.0.0.1:4740");
+
+        let ready = r#"{"kind":"ready"}"#;
+        assert_eq!(
+            accept_msg("https://boards.4chan.org/g/", boards, ready),
+            Some(WebMsg::Ready)
+        );
+        for uri in [
+            "https://sys.4chan.org/signin",
+            "https://boards.4chan.org.evil.example/",
+            "http://boards.4chan.org/g/",
+            "about:blank",
+        ] {
+            assert_eq!(accept_msg(uri, boards, ready), None, "{uri}");
+        }
+
+        let page = page_script(boards, "https://sys.4chan.org");
+        assert!(page.contains(r#"location.origin !== "https://boards.4chan.org") return;"#));
+        assert!(!frame_script(boards, "https://sys.4chan.org").contains(r#", "*")"#));
+        assert_eq!(
+            guarded_call(boards, "go();"),
+            r#"if (location.origin === "https://boards.4chan.org") { go(); }"#
+        );
+    }
+
+    #[test]
     fn scripts_only_listen_and_never_answer() {
-        let page = page_script("https://sys.4chan.org");
-        let frame = frame_script("https://sys.4chan.org");
+        let page = page_script("https://boards.4chan.org", "https://sys.4chan.org");
+        let frame = frame_script("https://boards.4chan.org", "https://sys.4chan.org");
         assert!(page.contains(r#"var SYS = "https://sys.4chan.org";"#));
         assert!(
             page.contains("encodeURIComponent(ticket)"),
