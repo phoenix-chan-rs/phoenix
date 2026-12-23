@@ -144,6 +144,8 @@ impl PlayerOptions {
             ("osc", yes_no(false)),
             ("ytdl", yes_no(false)),
             ("load-scripts", yes_no(false)),
+            // Only local files are played; a file must not pull in others (playlists).
+            ("access-references", yes_no(false)),
             // Stay alive without a file so the player can be reused (`load`).
             ("idle", yes_no(true)),
             ("keep-open", yes_no(false)),
@@ -495,6 +497,7 @@ mod tests {
         assert_eq!(get("idle"), Some("yes"));
         assert_eq!(get("config"), Some("no"));
         assert_eq!(get("ytdl"), Some("no"));
+        assert_eq!(get("access-references"), Some("no"));
         assert_eq!(get("terminal"), Some("no"));
         assert_eq!(get("vid"), None);
         assert_eq!(get("aid"), None);

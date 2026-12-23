@@ -6,6 +6,8 @@
 //! URL it was handed), fetches it with a small per-host rate limit, and parses the answer.
 //! Parsing is pure so it is tested without the network; caching lives in the app crate.
 
+pub mod public_net;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -285,10 +287,7 @@ pub fn fxtwitter_url(endpoint: &str, path: &str, lang: &str) -> Result<String, L
     }
     let base = endpoint.trim().trim_end_matches('/');
     let parsed = Url::parse(base).map_err(|_| LinkInfoError::InvalidEndpoint(base.to_owned()))?;
-    if !matches!(parsed.scheme(), "https" | "http")
-        || parsed.host_str().is_none()
-        || parsed.query().is_some()
-    {
+    if !public_net::url_allowed(&parsed, public_net::is_public_ip) || parsed.query().is_some() {
         return Err(LinkInfoError::InvalidEndpoint(base.to_owned()));
     }
     let lang = lang.trim();
@@ -438,6 +437,8 @@ const MAX_IN_FLIGHT: usize = 4;
 #[derive(Clone)]
 pub struct LinkClient {
     http: reqwest::Client,
+    /// For endpoints that come from settings: public addresses only.
+    guarded: reqwest::Client,
     permits: Arc<Semaphore>,
     last_by_host: Arc<Mutex<HashMap<String, Instant>>>,
 }
@@ -450,8 +451,14 @@ impl LinkClient {
             .timeout(Duration::from_secs(15))
             .redirect(reqwest::redirect::Policy::limited(3))
             .build()?;
+        let guarded = public_net::client_builder(public_net::is_public_ip)
+            .user_agent(concat!("phoenix/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(15))
+            .build()?;
         Ok(Self {
             http,
+            guarded,
             permits: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
             last_by_host: Arc::new(Mutex::new(HashMap::new())),
         })
@@ -459,6 +466,14 @@ impl LinkClient {
 
     /// GET `url` within the rate limit; returns the status and body (bodies over 2 MiB fail).
     pub async fn get(&self, url: &str) -> Result<(u16, String), LinkInfoError> {
+        self.get_with(&self.http, url).await
+    }
+
+    async fn get_with(
+        &self,
+        http: &reqwest::Client,
+        url: &str,
+    ) -> Result<(u16, String), LinkInfoError> {
         let parsed = Url::parse(url).map_err(|_| LinkInfoError::InvalidEndpoint(url.to_owned()))?;
         let host = parsed.host_str().unwrap_or_default().to_owned();
         let _permit = self
@@ -479,8 +494,7 @@ impl LinkClient {
         if !wait.is_zero() {
             tokio::time::sleep(wait).await;
         }
-        let resp = self
-            .http
+        let resp = http
             .get(parsed)
             .header("Accept", "application/json")
             .send()
@@ -513,7 +527,9 @@ impl LinkClient {
         path: &str,
         lang: &str,
     ) -> Result<Tweet, LinkInfoError> {
-        let (status, body) = self.get(&fxtwitter_url(endpoint, path, lang)?).await?;
+        let (status, body) = self
+            .get_with(&self.guarded, &fxtwitter_url(endpoint, path, lang)?)
+            .await?;
         parse_fxtwitter(status, &body)
     }
 }

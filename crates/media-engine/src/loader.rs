@@ -2,16 +2,20 @@
 //! and bounded Rayon decode worker pool with cancellation support.
 
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use app_core::media_cache::{media_cache_path, store_cached, touch_cached};
+use app_core::media_cache::{SOUND_CACHE_DIR, media_cache_path, store_cached, touch_cached};
 use chan_api::ChanClient;
+use linkinfo::public_net::{AllowIp, client_builder, is_public_ip};
 use tokio::sync::{broadcast, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::MediaError;
 use crate::decoder::{DecodedMedia, decode_image_bytes};
+use crate::sound::{MAX_SOUND_BYTES, fetch_sound};
 
 /// Cache & deduplication key for a 4chan image/thumbnail asset.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -57,6 +61,18 @@ pub struct MediaLoader {
     cache_dir: PathBuf,
     decode_pool: Arc<rayon::ThreadPool>,
     in_flight: Arc<Mutex<HashMap<MediaKey, InFlightSender>>>,
+    /// For sound links: public addresses only.
+    sound_client: reqwest::Client,
+    sound_allow: AllowIp,
+}
+
+fn sound_client(allow: AllowIp) -> Result<reqwest::Client, MediaError> {
+    client_builder(allow)
+        .user_agent(concat!("phoenix/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(60))
+        .build()
+        .map_err(|e| MediaError::Fetch(e.to_string()))
 }
 
 impl MediaLoader {
@@ -87,7 +103,42 @@ impl MediaLoader {
             cache_dir,
             decode_pool: Arc::new(pool),
             in_flight: Arc::new(Mutex::new(HashMap::new())),
+            sound_client: sound_client(is_public_ip)?,
+            sound_allow: is_public_ip,
         })
+    }
+
+    /// The local copy of a sound post's audio, downloading it first if needed. Only public
+    /// addresses are contacted.
+    pub async fn ensure_sound_file(
+        &self,
+        url: &str,
+        cancel: &CancellationToken,
+    ) -> Result<PathBuf, MediaError> {
+        if cancel.is_cancelled() {
+            return Err(MediaError::Cancelled);
+        }
+        let mut hasher = DefaultHasher::new();
+        url.hash(&mut hasher);
+        let path = self
+            .cache_dir
+            .join(SOUND_CACHE_DIR)
+            .join(format!("{:016x}.snd", hasher.finish()));
+        if path.is_file() {
+            touch_cached(&path);
+            return Ok(path);
+        }
+        let bytes = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Err(MediaError::Cancelled),
+            fetched = fetch_sound(&self.sound_client, url, self.sound_allow, MAX_SOUND_BYTES) => fetched?,
+        };
+        let (cache_dir, target) = (self.cache_dir.clone(), path.clone());
+        tokio::task::spawn_blocking(move || store_cached(&cache_dir, &target, &bytes))
+            .await
+            .map_err(|e| MediaError::Io(e.to_string()))?
+            .map_err(|e| MediaError::Io(e.to_string()))?;
+        Ok(path)
     }
 
     pub fn cache_dir(&self) -> &Path {
@@ -274,7 +325,6 @@ impl MediaLoader {
 mod tests {
     use std::io::Cursor;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
 
     use image::{DynamicImage, ImageBuffer, ImageFormat, Rgba, RgbaImage};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};

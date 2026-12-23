@@ -14,8 +14,10 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # Already in the tree through `image`; used to count GIF frames before decoding them.
 gif = "0.14"
 libloading = "0.9"
+linkinfo.workspace = true
 lru = "0.12"
 rayon = "1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2"] }
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 tokio-util = "0.7"

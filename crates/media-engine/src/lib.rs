@@ -7,6 +7,7 @@ pub mod decoder;
 pub mod loader;
 pub mod metadata;
 pub mod prefetch;
+mod sound;
 pub mod texture_cache;
 pub mod video;
 

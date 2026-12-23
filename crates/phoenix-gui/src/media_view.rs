@@ -839,6 +839,19 @@ fn start_player<V: 'static>(
                     .await?,
             )
         };
+        // The sound link is fetched by Phoenix, never opened by libmpv. A video whose sound
+        // can't be fetched still plays.
+        let sound = match sound {
+            Some(url) => match loader.ensure_sound_file(&url, &cancel).await {
+                Ok(path) => Some(path.to_string_lossy().into_owned()),
+                Err(e) if source.is_none() => return Err(e),
+                Err(e) => {
+                    eprintln!("[phoenix-gui] playing without sound: {e}");
+                    None
+                }
+            },
+            None => None,
+        };
         tokio::task::spawn_blocking(move || {
             create_player(source, sound, options, key, pending, visible, tx)
         })
