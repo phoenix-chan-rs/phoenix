@@ -591,7 +591,10 @@ mod tests {
             assert!(thumb <= THUMB_MAX_PX as f32);
             let room = card_text_room(&post);
             assert!(room > 100.0, "{tn_w}x{tn_h}: {room}");
-            assert_eq!(CARD_PAD_TOP_PX + thumb + room + CARD_PAD_BOTTOM_PX, CARD_MAX_HEIGHT_PX);
+            assert_eq!(
+                CARD_PAD_TOP_PX + thumb + room + CARD_PAD_BOTTOM_PX,
+                CARD_MAX_HEIGHT_PX
+            );
         }
         let no_image: Post = serde_json::from_value(serde_json::json!({ "no": 2 })).unwrap();
         assert_eq!(thumb_box_height(&no_image), THUMB_BOX_MIN_PX);
