@@ -31,6 +31,7 @@ pub mod full_media;
 pub mod gallery;
 pub mod gallery_model;
 pub mod header;
+pub mod icons;
 pub mod index_model;
 pub mod index_view;
 pub mod media_model;

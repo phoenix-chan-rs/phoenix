@@ -7,6 +7,9 @@
 pub const PAGE_FONT_FAMILY: &str = "Arial";
 /// 4chan's default body font size (`10pt` = `13.333px` at 96 dpi).
 pub const PAGE_FONT_SIZE_PX: f32 = 10.0 * 96.0 / 72.0;
+/// 4chan's `line-height: normal` for Arial (ascent + descent + gap = 2355/2048 em), about
+/// 15.3 px at 13.33 px. GPUI's own default is 1.618, which spread posts out.
+pub const PAGE_LINE_HEIGHT: f32 = 1.15;
 
 /// Compact layout spacing constants.
 pub mod layout {

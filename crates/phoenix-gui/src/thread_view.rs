@@ -1945,6 +1945,7 @@ impl Render for ThreadView {
                     .relative()
                     .flex_1()
                     .min_h_0()
+                    .line_height(gpui::relative(crate::theme::PAGE_LINE_HEIGHT))
                     .child(rows)
                     .child(self.render_scrollbar(cx).into_any_element())
                     .into_any_element()
@@ -2114,6 +2115,7 @@ impl ThreadView {
             .border_color(p.border_strong.to_gpui())
             .font_family(PAGE_FONT_FAMILY)
             .text_size(px(PAGE_FONT_SIZE_PX))
+            .line_height(gpui::relative(crate::theme::PAGE_LINE_HEIGHT))
             .text_color(p.text_primary.to_gpui())
             .child(content)
             .child(measure);

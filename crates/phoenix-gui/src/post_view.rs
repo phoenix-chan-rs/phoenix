@@ -511,9 +511,10 @@ impl ThreadFrame {
                 div()
                     .id(("stub-menu", no))
                     .ml(px(3.0))
-                    .px(px(2.0))
-                    .text_size(px(8.0))
-                    .opacity(0.75)
+                    .px(px(1.0))
+                    .flex()
+                    .items_center()
+                    .opacity(0.6)
                     .cursor_pointer()
                     .hover(|s| s.opacity(1.0))
                     .tooltip(tooltip("Post menu", p))
@@ -522,7 +523,7 @@ impl ThreadFrame {
                         let at = (e.position().x.as_f32(), e.position().y.as_f32());
                         let _ = view_menu.update(cx, |v, cx| v.open_post_menu(no, at, cx));
                     })
-                    .child("\u{25BC}"),
+                    .child(crate::icons::angle_down(rgb(p.text_primary).into(), 11.0)),
             );
         if let Some(tip) = tip {
             stub = stub.tooltip(tooltip(tip, p));
@@ -1237,10 +1238,10 @@ impl ThreadFrame {
                 div()
                     .id(("post-menu", no))
                     .ml(px(3.0))
-                    .px(px(2.0))
-                    .text_size(px(8.0))
-                    .text_color(rgb(p.text_primary))
-                    .opacity(0.75)
+                    .px(px(1.0))
+                    .flex()
+                    .items_center()
+                    .opacity(0.6)
                     .cursor_pointer()
                     .hover(|s| s.opacity(1.0))
                     .tooltip(tooltip("Post menu (Filter, Hide, Archive, Copy)", p))
@@ -1248,19 +1249,34 @@ impl ThreadFrame {
                         let at = (e.position().x.as_f32(), e.position().y.as_f32());
                         let _ = view_menu.update(cx, |v, cx| v.open_post_menu(no, at, cx));
                     })
-                    .child("\u{25BC}"),
+                    .child(crate::icons::angle_down(rgb(p.text_primary).into(), 11.0)),
             );
         }
+        // `.backlink` sits inline right after `No.` and the menu, each link wrapping on
+        // its own like the page's inline spans (not as one block that drops a line).
         if !self.settings.bottom_backlinks
-            && let Some(bl) = self.render_backlinks(src, pc)
+            && let Some(items) = self.backlink_items(src, pc)
         {
-            row = row.child(div().ml(px(6.0)).child(bl));
+            row = row.child(div().w(px(3.0))).children(items);
         }
         row.into_any_element()
     }
 
-    /// XT backlinks `>>123` (no `[+]`): hover previews, a click inlines (or jumps).
+    /// XT backlinks `>>123` (no `[+]`) in their own wrapping row (Bottom Backlinks).
     fn render_backlinks(&self, src: &PostSrc<'_>, pc: &PostCtx) -> Option<AnyElement> {
+        let items = self.backlink_items(src, pc)?;
+        Some(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .children(items)
+                .into_any_element(),
+        )
+    }
+
+    /// XT backlinks `>>123` (no `[+]`): hover previews, a click inlines (or jumps).
+    fn backlink_items(&self, src: &PostSrc<'_>, pc: &PostCtx) -> Option<Vec<AnyElement>> {
         let no = src.tp.no();
         let list = src.thread.backlinks.get(&no)?;
         let p = self.palette;
@@ -1286,7 +1302,6 @@ impl ThreadFrame {
                 .mr(px(5.0))
                 .whitespace_nowrap()
                 .text_color(rgb(p.text_quotelink))
-                .underline()
                 .child(text);
             if interactive {
                 let view = self.view.clone();
@@ -1294,7 +1309,7 @@ impl ThreadFrame {
                 let host = pc.host.clone();
                 item = item
                     .cursor_pointer()
-                    .hover(|s| s.text_color(rgb(p.text_quotelink_hover)))
+                    .hover(|s| s.text_color(rgb(p.text_quotelink_hover)).underline())
                     .on_click(move |_, _, cx| {
                         let host = host.clone();
                         let _ = view.update(cx, |v, cx| v.backlink_clicked(&host, bl, cx));
@@ -1316,19 +1331,9 @@ impl ThreadFrame {
             if hidden {
                 item = item.line_through().opacity(0.45);
             }
-            items.push(item);
+            items.push(item.into_any_element());
         }
-        if items.is_empty() {
-            return None;
-        }
-        Some(
-            div()
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .children(items)
-                .into_any_element(),
-        )
+        (!items.is_empty()).then_some(items)
     }
 
     fn render_flag(
@@ -1426,8 +1431,10 @@ impl ThreadFrame {
                     line = line.child(
                         div()
                             .id(("file-dl", no))
-                            .mx(px(1.0))
-                            .text_color(rgb(p.xt_file_link))
+                            .mx(px(3.0))
+                            .flex()
+                            .items_center()
+                            .opacity(0.8)
                             .when(interactive, |d| {
                                 d.cursor_pointer()
                                     .tooltip(tooltip("Download file", p))
@@ -1437,7 +1444,8 @@ impl ThreadFrame {
                                         });
                                     })
                             })
-                            .child("\u{2913}"),
+                            .when(interactive, |d| d.hover(|s| s.opacity(1.0)))
+                            .child(crate::icons::download(rgb(p.xt_file_link).into(), 11.0)),
                     );
                 }
             }

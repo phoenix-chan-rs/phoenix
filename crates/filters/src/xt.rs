@@ -703,6 +703,42 @@ mod tests {
         )
     }
 
+    /// The generals pinned and highlighted on the owner's boards (synthetic posts).
+    #[test]
+    fn generals_are_pinned_and_highlighted_on_their_board_only() {
+        let e = engine(&[
+            (
+                "subject",
+                "/\\/(hor|dex)\\//i;boards:tv;op:only;top:yes;highlight\n\
+                 /\\/vcg\\//i;boards:g;op:only;top:yes;highlight\n\
+                 /\\/(ftl|ftlcx|ftl-cx)\\//i;boards:bant;op:only;top:yes;highlight",
+            ),
+            (
+                "comment",
+                "/\\/(hor|dex)\\//i;boards:tv;op:only;top:yes;highlight",
+            ),
+        ]);
+        let o = EvalOptions::default();
+        for (board, subject) in [
+            ("tv", "/hor/ - Horror General"),
+            ("tv", "/DEX/ Dexter General"),
+            ("g", "/vcg/ - Vibe Coding General"),
+            ("bant", "/ftl/ thread"),
+            ("bant", "/ftl-cx/ #12"),
+            ("bant", "/ftlcx/"),
+        ] {
+            let m = eval(&e, board, true, &[("subject", subject)], o);
+            assert!(m.top && m.highlight && !m.hidden, "{board} {subject}");
+        }
+        // Another board, a reply, or a near miss: nothing.
+        assert!(!eval(&e, "g", true, &[("subject", "/hor/")], o).is_match());
+        assert!(!eval(&e, "tv", false, &[("subject", "/hor/")], o).is_match());
+        assert!(!eval(&e, "tv", true, &[("subject", "horror general")], o).is_match());
+        // The tag in the OP comment only.
+        let m = eval(&e, "tv", true, &[("comment", "Welcome to /hor/!")], o);
+        assert!(m.top && m.highlight);
+    }
+
     #[test]
     fn parses_like_the_typescript_engine() {
         let r = parse_xt_rule("comment", "/foo\\/bar/gi;boards:g,4:A;highlight:hl-x").unwrap();

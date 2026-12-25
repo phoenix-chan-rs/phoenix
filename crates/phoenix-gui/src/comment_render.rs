@@ -485,9 +485,8 @@ impl Builder<'_, '_> {
                 raw.to_owned()
             };
             let same_board = board == self.env.board;
-            let mut label = format_quote_label(&base, false, false, false, same_board, opts);
-            // `.cross-quote::after { content: " ↗" }`
-            label.push_str(" \u{2197}");
+            // Plain text, as on 4chan: no arrow glyph (missing from the UI font) and no italics.
+            let label = format_quote_label(&base, false, false, false, same_board, opts);
             let link = self.link(LinkTarget::CrossThread {
                 board: board.to_owned(),
                 thread_no: thread,
@@ -497,7 +496,6 @@ impl Builder<'_, '_> {
                 &label,
                 RunStyle {
                     link: Some(link),
-                    italic: true,
                     ..style
                 },
             );
@@ -670,7 +668,10 @@ pub fn span_highlight(
                 } else {
                     p.text_quotelink
                 }));
-                h.underline = Some(underline());
+                // 4chan XT: reply links are underlined only under the mouse.
+                if hovered {
+                    h.underline = Some(underline());
+                }
                 if *you {
                     h.font_weight = Some(FontWeight::BOLD);
                 }
@@ -688,7 +689,9 @@ pub fn span_highlight(
                 } else {
                     p.text_quotelink
                 }));
-                h.underline = Some(underline());
+                if hovered {
+                    h.underline = Some(underline());
+                }
             }
             LinkTarget::DeadQuote { .. } => {
                 h.color = Some(color(if hovered {
@@ -1278,7 +1281,7 @@ mod tests {
         let text = &l.blocks[0].text;
         assert_eq!(
             text,
-            ">>100 (OP)\n>>102 (You)\n>>999 (Dead)\n>>>/g/505 (Cross-thread) \u{2197}\n>>>/v/8 \u{2197}"
+            ">>100 (OP)\n>>102 (You)\n>>999 (Dead)\n>>>/g/505 (Cross-thread)\n>>>/v/8"
         );
         assert_eq!(
             l.links[0],
@@ -1310,7 +1313,7 @@ mod tests {
             },
         );
         assert!(no_op.blocks[0].text.starts_with(">>100\n"));
-        assert!(no_op.blocks[0].text.contains(">>>/g/505 \u{2197}"));
+        assert!(no_op.blocks[0].text.contains(">>>/g/505\n"));
     }
 
     #[test]
@@ -1463,7 +1466,8 @@ mod tests {
         assert_eq!(spoiler.color, Some(color(p.spoiler_fg)));
         let quote = at(&hs, ">>101");
         assert_eq!(quote.color, Some(color(p.text_quotelink)));
-        assert!(quote.underline.is_some() && quote.strikethrough.is_none());
+        // No underline until the mouse is over it (4chan XT).
+        assert!(quote.underline.is_none() && quote.strikethrough.is_none());
         // the plain space between spans carries no highlight
         for w in hs.windows(2) {
             assert!(w[0].0.end <= w[1].0.start);
@@ -1479,6 +1483,21 @@ mod tests {
         let hs2 = block_highlights(b, &l.links, &ctx2);
         assert_eq!(at(&hs2, "secret").color, Some(color(p.spoiler_hover_fg)));
         assert!(at(&hs2, ">>101").strikethrough.is_some());
+        let link_ix = l
+            .links
+            .iter()
+            .position(|t| matches!(t, LinkTarget::Quote { no: 101, .. }))
+            .unwrap() as u16;
+        let hover = HighlightCtx {
+            hovered_link: Some(link_ix),
+            selection: None,
+            ..ctx
+        };
+        assert!(
+            at(&block_highlights(b, &l.links, &hover), ">>101")
+                .underline
+                .is_some()
+        );
 
         // selection splits spans
         let start = b.text.find("reen").unwrap();

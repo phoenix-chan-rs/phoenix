@@ -659,6 +659,7 @@ impl Render for IndexView {
             .flex()
             .flex_col()
             .size_full()
+            .line_height(gpui::relative(crate::theme::PAGE_LINE_HEIGHT))
             .child(body)
     }
 }
