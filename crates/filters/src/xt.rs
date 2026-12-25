@@ -649,7 +649,9 @@ impl XtFilterEngine {
             }
         }
 
-        if force_show {
+        // Phoenix: an OP pinned to the top (a general) is never hidden by another filter rule,
+        // e.g. a flag filter. Replies inside it are still filtered one by one.
+        if force_show || m.top {
             hidden = false;
         }
         if !hidden && !m.is_match() {
@@ -737,6 +739,38 @@ mod tests {
         // The tag in the OP comment only.
         let m = eval(&e, "tv", true, &[("comment", "Welcome to /hor/!")], o);
         assert!(m.top && m.highlight);
+    }
+
+    /// A pinned general wins over hide rules (the owner's choice): the OP stays visible,
+    /// pinned and highlighted, while a reply matching the same hide rule is still hidden.
+    #[test]
+    fn pinned_generals_override_hide_filters() {
+        let e = engine(&[
+            (
+                "subject",
+                "/\\/ftlcx\\//i;boards:bant;op:only;top:yes;highlight",
+            ),
+            ("flag", "/^Canada$/"),
+        ]);
+        let o = EvalOptions::default();
+        let m = eval(
+            &e,
+            "bant",
+            true,
+            &[("subject", "/ftlcx/ #150"), ("flag", "Canada")],
+            o,
+        );
+        assert!(m.top && m.highlight && !m.hidden && !m.stub);
+        let reply = eval(&e, "bant", false, &[("flag", "Canada")], o);
+        assert!(reply.hidden);
+        let other = eval(
+            &e,
+            "bant",
+            true,
+            &[("subject", "random"), ("flag", "Canada")],
+            o,
+        );
+        assert!(other.hidden);
     }
 
     #[test]
