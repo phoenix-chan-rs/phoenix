@@ -1376,9 +1376,13 @@ impl FrameData {
         let mut thumb = div()
             .id(("catalog-thumb", no))
             .relative()
+            // Never shrunk by the card's max height: a long teaser used to squeeze this box,
+            // so the image spilled down under the stats and subject. The text is clipped
+            // at the card's bottom instead, as in 4chan's catalog.
+            .flex_none()
             .flex()
             .justify_center()
-            .min_h(px(40.0))
+            .min_h(px(catalog_model::THUMB_BOX_MIN_PX))
             .w_full();
         let mut ready: Option<Arc<RenderImage>> = None;
         if let Some(tim) = post.tim {
@@ -1531,8 +1535,8 @@ impl FrameData {
             .w(px(CARD_WIDTH_PX))
             .max_h(px(CARD_MAX_HEIGHT_PX))
             .overflow_hidden()
-            .pt(px(5.0))
-            .pb(px(3.0))
+            .pt(px(catalog_model::CARD_PAD_TOP_PX))
+            .pb(px(catalog_model::CARD_PAD_BOTTOM_PX))
             .flex()
             .flex_col()
             .items_center()
@@ -1552,6 +1556,9 @@ impl FrameData {
             .child(
                 div()
                     .w_full()
+                    .min_h_0()
+                    .max_h(px(catalog_model::card_text_room(post)))
+                    .overflow_hidden()
                     .px(px(2.0))
                     .flex()
                     .flex_col()

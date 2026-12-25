@@ -464,6 +464,26 @@ pub fn thumb_display_size(post: &Post) -> (f32, f32) {
     ((w * scale).round(), (h * scale).round())
 }
 
+/// Card padding above and below (`padding: 5px 0 3px`).
+pub const CARD_PAD_TOP_PX: f32 = 5.0;
+pub const CARD_PAD_BOTTOM_PX: f32 = 3.0;
+/// Smallest thumbnail box (a card with no image or a tiny one).
+pub const THUMB_BOX_MIN_PX: f32 = 40.0;
+
+/// Height of a card's thumbnail box, known from `tn_w`/`tn_h` before the image loads.
+pub fn thumb_box_height(post: &Post) -> f32 {
+    if post.tim.is_none() {
+        return THUMB_BOX_MIN_PX;
+    }
+    thumb_display_size(post).1.max(THUMB_BOX_MIN_PX)
+}
+
+/// Room left under the thumbnail for the stats line, subject and teaser. The thumbnail is
+/// never shrunk; text past this height is clipped at the bottom of the card.
+pub fn card_text_room(post: &Post) -> f32 {
+    (CARD_MAX_HEIGHT_PX - CARD_PAD_TOP_PX - CARD_PAD_BOTTOM_PX - thumb_box_height(post)).max(0.0)
+}
+
 /// Whether the thumbnail is drawn blurred until hovered.
 pub fn spoiler_blur(post: &Post, settings: &AppSettings) -> bool {
     post.spoiler == Some(1) && !settings.reveal_spoilers
@@ -556,6 +576,26 @@ pub type SharedCatalog = Arc<IndexedCatalog>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The thumbnail keeps its full size and the text gets only what is left, for every
+    /// thumbnail shape, so the stats and subject always start below the image.
+    #[test]
+    fn card_text_starts_below_the_full_thumbnail() {
+        for (tn_w, tn_h) in [(250, 250), (125, 250), (250, 120), (20, 20), (0, 0)] {
+            let post: Post = serde_json::from_value(serde_json::json!({
+                "no": 1, "tim": 1, "ext": ".jpg", "tn_w": tn_w, "tn_h": tn_h
+            }))
+            .unwrap();
+            let thumb = thumb_box_height(&post);
+            assert!(thumb >= thumb_display_size(&post).1, "{tn_w}x{tn_h}");
+            assert!(thumb <= THUMB_MAX_PX as f32);
+            let room = card_text_room(&post);
+            assert!(room > 100.0, "{tn_w}x{tn_h}: {room}");
+            assert_eq!(CARD_PAD_TOP_PX + thumb + room + CARD_PAD_BOTTOM_PX, CARD_MAX_HEIGHT_PX);
+        }
+        let no_image: Post = serde_json::from_value(serde_json::json!({ "no": 2 })).unwrap();
+        assert_eq!(thumb_box_height(&no_image), THUMB_BOX_MIN_PX);
+    }
     use std::collections::BTreeMap;
 
     fn post(no: u64, sub: &str, com: &str) -> Post {
